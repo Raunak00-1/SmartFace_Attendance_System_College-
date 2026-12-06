@@ -1,0 +1,8 @@
+{
+  "appId": "com.smartface.attend",
+  "appName": "SmartFace Attend",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}
