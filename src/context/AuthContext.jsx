@@ -4,6 +4,7 @@
  * Token stored in localStorage for persistence across refreshes.
  */
 import { API_URL } from '../config';
+import { sleep } from '../services/wake';
 import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 
 const AuthContext = createContext(null);
@@ -32,12 +33,32 @@ export function AuthProvider({ children }) {
     setLoading(true);
     setAuthError(null);
     try {
-      const res = await fetch(`${API_URL}/api/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json();
+      // Server so raha ho to kuch baar dobara koshish karo (Render free plan)
+      let res;
+      let data;
+      const MAX_TRIES = 6;
+      for (let attempt = 1; attempt <= MAX_TRIES; attempt++) {
+        try {
+          res = await fetch(`${API_URL}/api/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password }),
+          });
+          const text = await res.text();
+          try {
+            data = JSON.parse(text);
+          } catch {
+            throw new Error('Server abhi jaag raha hai');
+          }
+          if (res.status >= 502 && res.status <= 504) throw new Error('Server abhi jaag raha hai');
+          break;
+        } catch (e) {
+          if (attempt === MAX_TRIES) throw e;
+          setAuthError(`Server jaag raha hai, 1 minute tak lag sakta hai... (koshish ${attempt}/${MAX_TRIES - 1})`);
+          await sleep(10000);
+        }
+      }
+      setAuthError(null);
 
       if (!res.ok) {
         const msg = typeof data?.detail === 'string'

@@ -1,4 +1,5 @@
 import { API_URL } from '../config';
+import { sleep } from './wake';
 const BASE_URL = API_URL;
 
 // ─── Auth Token Helper ────────────────────────────────────────────────────────
@@ -18,14 +19,27 @@ async function request(method, path, body = null) {
   if (body) opts.body = JSON.stringify(body);
 
   let res;
-  try {
-    res = await fetch(`${BASE_URL}${path}`, opts);
-  } catch (netErr) {
-    throw {
-      status: 0,
-      detail: `Cannot connect to backend server at ${BASE_URL}. Please ensure FastAPI is running.`,
-      isNetworkError: true,
-    };
+  // GET requests: server so raha ho to kuch baar dobara koshish karo
+  const tries = method === 'GET' ? 4 : 1;
+  for (let attempt = 1; attempt <= tries; attempt++) {
+    try {
+      res = await fetch(`${BASE_URL}${path}`, opts);
+      if (res.status >= 502 && res.status <= 504 && attempt < tries) {
+        await sleep(8000);
+        continue;
+      }
+      break;
+    } catch (netErr) {
+      if (attempt < tries) {
+        await sleep(8000);
+        continue;
+      }
+      throw {
+        status: 0,
+        detail: `Cannot connect to the server (${BASE_URL}). Internet check karo, ya 1 minute ruk ke dobara koshish karo (server so raha ho sakta hai).`,
+        isNetworkError: true,
+      };
+    }
   }
 
   // Handle 401 Unauthorized — clear stale token and redirect to login if not already there
