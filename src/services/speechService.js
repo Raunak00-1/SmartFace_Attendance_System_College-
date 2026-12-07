@@ -1,275 +1,156 @@
+import { API_URL } from '../config';
 
 const PREFERRED_VOICE = 'Microsoft Arjun Online (Natural) - English (India)';
-
-const VOICE_KEYWORDS = [
-  'arjun',
-  'dragonhdlatestneural',
-  'en-in-arjun'
-];
+const VOICE_KEYWORDS = ['arjun', 'dragonhdlatestneural', 'en-in-arjun'];
+const SILENT_WAV =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
 class VoiceAssistant {
-
   constructor() {
-
     this.enabled = true;
-
-    this.synth =
-      typeof window !== 'undefined'
-        ? window.speechSynthesis
-        : null;
-
+    this.synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
     this.selectedVoice = null;
 
-    // ==============================
-    // PREMIUM VOICE SETTINGS
-    // ==============================
-
-    // Slightly faster than normal
-    this.rate = 1.08;
-
-    // Slightly deep male tone
-    this.pitch = 0.88;
-
-    // Full volume
+    this.rate = 1.05;
+    this.pitch = 1.0;
     this.volume = 1.0;
-
-    // ==============================
-    // SPEECH STATE
-    // ==============================
 
     this.speaking = false;
     this.activeUtterance = null;
     this.currentText = '';
+    this.speechId = 0;
 
+    this.speakTimer = null;
+    this.startFallbackTimer = null;
     this.keepAliveTimer = null;
     this.safetyTimer = null;
 
-    // Used to stop old speech completely
-    this.speechId = 0;
+    this.audio = typeof Audio !== 'undefined' ? new Audio() : null;
 
     if (this.synth) {
-
       this.initVoices();
-
       if (this.synth.onvoiceschanged !== undefined) {
-        this.synth.onvoiceschanged = () => {
-          this.initVoices();
-        };
+        this.synth.onvoiceschanged = () => this.initVoices();
       }
     }
   }
 
-
-  // =========================================================
-  // FIND BEST VOICE
-  // =========================================================
-
   initVoices() {
-
     if (!this.synth) return;
-
     const voices = this.synth.getVoices();
-
     if (!voices || voices.length === 0) return;
-
     this.selectedVoice = this.findBestVoice(voices);
-
-    if (this.selectedVoice) {
-
-      console.info(
-        `[VoiceAssistant] Selected voice: ${this.selectedVoice.name}`
-      );
-
-      console.info(
-        `[VoiceAssistant] Language: ${this.selectedVoice.lang}`
-      );
-    }
   }
-
 
   findBestVoice(voices) {
-
-    // -----------------------------------------
-    // 1. Exact Microsoft Arjun
-    // -----------------------------------------
-
-    const exact = voices.find(
-      voice => voice.name === PREFERRED_VOICE
-    );
-
+    const exact = voices.find(v => v.name === PREFERRED_VOICE);
     if (exact) return exact;
 
-
-    // -----------------------------------------
-    // 2. Arjun keyword match
-    // -----------------------------------------
-
-    const arjun = voices.find(voice => {
-
-      const name =
-        (voice.name || '').toLowerCase();
-
-      const uri =
-        (voice.voiceURI || '').toLowerCase();
-
-      return VOICE_KEYWORDS.some(
-        keyword =>
-          name.includes(keyword) ||
-          uri.includes(keyword)
-      );
+    const arjun = voices.find(v => {
+      const name = (v.name || '').toLowerCase();
+      const uri = (v.voiceURI || '').toLowerCase();
+      return VOICE_KEYWORDS.some(k => name.includes(k) || uri.includes(k));
     });
-
     if (arjun) return arjun;
 
+    const localIndian = voices.find(
+      v => v.localService && (v.lang || '').toLowerCase().startsWith('en-in')
+    );
+    if (localIndian) return localIndian;
 
-    // -----------------------------------------
-    // 3. Indian English male voices
-    // -----------------------------------------
-
-    const indianMale = voices.find(voice => {
-
-      const lang =
-        (voice.lang || '').toLowerCase();
-
-      const name =
-        (voice.name || '').toLowerCase();
-
-      const indian =
-        lang.startsWith('en-in') ||
-        name.includes('india');
-
-      const male =
-        name.includes('male') ||
-        name.includes('ravi') ||
-        name.includes('prabhat') ||
-        name.includes('deepak') ||
-        name.includes('amit') ||
-        name.includes('raj');
-
-      return indian && male;
-    });
-
-    if (indianMale) return indianMale;
-
-
-    // -----------------------------------------
-    // 4. Any Indian English voice
-    // -----------------------------------------
-
-    const indian = voices.find(voice => {
-
-      const lang =
-        (voice.lang || '').toLowerCase();
-
-      return lang.startsWith('en-in');
-    });
-
+    const indian = voices.find(v => (v.lang || '').toLowerCase().startsWith('en-in'));
     if (indian) return indian;
 
+    const localEnglish = voices.find(
+      v => v.localService && (v.lang || '').toLowerCase().startsWith('en')
+    );
+    if (localEnglish) return localEnglish;
 
-    // -----------------------------------------
-    // 5. Microsoft English male
-    // -----------------------------------------
-
-    const englishMale = voices.find(voice => {
-
-      const lang =
-        (voice.lang || '').toLowerCase();
-
-      const name =
-        (voice.name || '').toLowerCase();
-
-      return (
-        lang.startsWith('en') &&
-        (
-          name.includes('david') ||
-          name.includes('mark') ||
-          name.includes('george') ||
-          name.includes('male')
-        )
-      );
-    });
-
-    if (englishMale) return englishMale;
-
-
-    // -----------------------------------------
-    // 6. Any English voice
-    // -----------------------------------------
-
-    const english = voices.find(voice => {
-
-      const lang =
-        (voice.lang || '').toLowerCase();
-
-      return lang.startsWith('en');
-    });
-
-    if (english) return english;
-
-
-    // -----------------------------------------
-    // 7. Last fallback
-    // -----------------------------------------
-
-    return voices[0];
+    return voices.find(v => (v.lang || '').toLowerCase().startsWith('en')) || voices[0];
   }
 
+  // Start Attendance button click par audio + speech unlock karta hai
+  unlock() {
+    if (this.audio) {
+      try {
+        this.audio.src = SILENT_WAV;
+        this.audio.volume = 0;
+        const p = this.audio.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            this.audio.pause();
+            this.audio.currentTime = 0;
+            this.audio.volume = this.volume;
+          }).catch(() => {
+            this.audio.volume = this.volume;
+          });
+        }
+      } catch {
+        this.audio.volume = this.volume;
+      }
+    }
 
-  // =========================================================
-  // ENABLE / DISABLE
-  // =========================================================
-
-  setEnabled(value) {
-
-    this.enabled = Boolean(value);
-
-    if (!this.enabled) {
-      this.cancel();
+    if (this.synth) {
+      try {
+        this.initVoices();
+        if (this.synth.paused) this.synth.resume();
+        const warmup = new SpeechSynthesisUtterance('');
+        warmup.volume = 0;
+        this.synth.speak(warmup);
+      } catch {
+        // ignore
+      }
     }
   }
 
+  setEnabled(value) {
+    this.enabled = Boolean(value);
+    if (!this.enabled) this.cancel();
+  }
 
   isEnabled() {
     return this.enabled;
   }
 
-
-  // =========================================================
-  // CHECK SPEAKING
-  // =========================================================
-
   isSpeaking() {
-
-    if (!this.synth) return false;
-
     return this.speaking;
   }
 
-
-  // =========================================================
-  // CANCEL SPEECH
-  // =========================================================
+  toggle() {
+    this.setEnabled(!this.enabled);
+    return this.enabled;
+  }
 
   cancel() {
-
     this.speechId++;
-
     this.speaking = false;
     this.activeUtterance = null;
     this.currentText = '';
 
+    if (this.speakTimer) {
+      clearTimeout(this.speakTimer);
+      this.speakTimer = null;
+    }
+    if (this.startFallbackTimer) {
+      clearTimeout(this.startFallbackTimer);
+      this.startFallbackTimer = null;
+    }
     this.stopKeepAlive();
-
     if (this.safetyTimer) {
-
       clearTimeout(this.safetyTimer);
-
       this.safetyTimer = null;
     }
 
-    if (this.synth) {
+    if (this.audio) {
+      try {
+        this.audio.pause();
+        this.audio.currentTime = 0;
+      } catch {
+        // ignore
+      }
+    }
 
+    if (this.synth && (this.synth.speaking || this.synth.pending)) {
       try {
         this.synth.cancel();
       } catch (error) {
@@ -277,425 +158,242 @@ class VoiceAssistant {
       }
     }
 
-    if (
-      typeof window !== 'undefined' &&
-      window._voiceAssistantUtterances
-    ) {
-
+    if (typeof window !== 'undefined' && window._voiceAssistantUtterances) {
       window._voiceAssistantUtterances.clear();
     }
   }
 
-
-  // =========================================================
-  // TOGGLE
-  // =========================================================
-
-  toggle() {
-
-    this.setEnabled(!this.enabled);
-
-    return this.enabled;
-  }
-
-
-  // =========================================================
-  // CLEAN TEXT
-  // =========================================================
-
   cleanText(text) {
-
     if (!text) return '';
-
     return text
-
-      // Remove excessive spaces
       .replace(/\s+/g, ' ')
-
-      // Better pauses
       .replace(/,\s*/g, ', ')
-
       .replace(/\.\s*/g, '. ')
-
       .replace(/:\s*/g, ': ')
-
       .trim();
   }
 
-
-  // =========================================================
-  // SPEAK
-  // =========================================================
-
   speak(text, { force = false } = {}) {
-
-    if (
-      !this.enabled ||
-      !this.synth ||
-      !text
-    ) {
-      return;
-    }
-
+    if (!this.enabled || !text) return;
 
     const clean = this.cleanText(text);
+    if (!clean) return;
 
+    if (this.isSpeaking() && this.currentText === clean && !force) return;
+    if (this.isSpeaking() && !force) return;
 
-    // Don't repeat exactly same message
-    if (
-      this.isSpeaking() &&
-      this.currentText === clean &&
-      !force
-    ) {
-      return;
-    }
+    const wasBusy = Boolean(
+      this.speaking || (this.synth && (this.synth.speaking || this.synth.pending))
+    );
 
-
-    // If another message is speaking
-    if (
-      this.isSpeaking() &&
-      !force
-    ) {
-      return;
-    }
-
-
-    // Stop previous speech
     this.cancel();
-
-
-    if (!this.selectedVoice) {
-      this.initVoices();
-    }
-
-
     const currentSpeechId = this.speechId;
 
-
-    const utterance =
-      new SpeechSynthesisUtterance(clean);
-
-
-    // -----------------------------------------
-    // VOICE
-    // -----------------------------------------
-
-    if (this.selectedVoice) {
-
-      utterance.voice =
-        this.selectedVoice;
-
-      utterance.lang =
-        this.selectedVoice.lang || 'en-IN';
-
-    } else {
-
-      utterance.lang = 'en-IN';
-    }
-
-
-    // -----------------------------------------
-    // PREMIUM AI VOICE TUNING
-    // -----------------------------------------
-
-    utterance.rate = this.rate;
-
-    utterance.pitch = this.pitch;
-
-    utterance.volume = this.volume;
-
-
-    // -----------------------------------------
-    // STATE
-    // -----------------------------------------
-
     this.speaking = true;
-
-    this.activeUtterance = utterance;
-
     this.currentText = clean;
 
+    const voices = this.synth ? this.synth.getVoices() : [];
+    const canUseWebSpeech = Boolean(this.synth && voices && voices.length > 0);
 
-    // -----------------------------------------
-    // PREVENT CHROME / EDGE GC BUG
-    // -----------------------------------------
-
-    if (typeof window !== 'undefined') {
-
-      window._voiceAssistantUtterances =
-        window._voiceAssistantUtterances ||
-        new Set();
-
-      window._voiceAssistantUtterances.add(
-        utterance
-      );
+    if (!canUseWebSpeech) {
+      // Phone APK (Android WebView) seedha backend MP3 chalayega
+      this.playBackendAudio(clean, currentSpeechId);
+      return;
     }
 
+    if (!this.selectedVoice) this.initVoices();
 
-    // -----------------------------------------
-    // CLEANUP
-    // -----------------------------------------
+    const startSpeech = () => {
+      if (currentSpeechId !== this.speechId) return;
 
-    const cleanup = () => {
+      const utterance = new SpeechSynthesisUtterance(clean);
+      if (this.selectedVoice) {
+        utterance.voice = this.selectedVoice;
+        utterance.lang = this.selectedVoice.lang || 'en-IN';
+      } else {
+        utterance.lang = 'en-IN';
+      }
+      utterance.rate = this.rate;
+      utterance.pitch = this.pitch;
+      utterance.volume = this.volume;
 
-      if (currentSpeechId !== this.speechId) {
-        return;
+      this.activeUtterance = utterance;
+
+      if (typeof window !== 'undefined') {
+        window._voiceAssistantUtterances = window._voiceAssistantUtterances || new Set();
+        window._voiceAssistantUtterances.add(utterance);
       }
 
-      this.speaking = false;
+      let started = false;
 
-      this.activeUtterance = null;
+      const cleanup = () => {
+        if (currentSpeechId !== this.speechId) return;
+        this.speaking = false;
+        this.activeUtterance = null;
+        this.currentText = '';
+        this.stopKeepAlive();
+        if (this.startFallbackTimer) {
+          clearTimeout(this.startFallbackTimer);
+          this.startFallbackTimer = null;
+        }
+        if (this.safetyTimer) {
+          clearTimeout(this.safetyTimer);
+          this.safetyTimer = null;
+        }
+        if (typeof window !== 'undefined' && window._voiceAssistantUtterances) {
+          window._voiceAssistantUtterances.delete(utterance);
+        }
+      };
 
-      this.currentText = '';
+      const fallbackToAudio = () => {
+        if (currentSpeechId !== this.speechId) return;
+        if (this.startFallbackTimer) {
+          clearTimeout(this.startFallbackTimer);
+          this.startFallbackTimer = null;
+        }
+        this.stopKeepAlive();
+        if (this.synth && (this.synth.speaking || this.synth.pending)) {
+          try { this.synth.cancel(); } catch {}
+        }
+        this.playBackendAudio(clean, currentSpeechId);
+      };
 
-      this.stopKeepAlive();
+      utterance.onstart = () => {
+        started = true;
+        if (this.startFallbackTimer) {
+          clearTimeout(this.startFallbackTimer);
+          this.startFallbackTimer = null;
+        }
+      };
 
+      utterance.onend = () => cleanup();
 
-      if (this.safetyTimer) {
-
-        clearTimeout(this.safetyTimer);
-
-        this.safetyTimer = null;
-      }
-
-
-      if (
-        typeof window !== 'undefined' &&
-        window._voiceAssistantUtterances
-      ) {
-
-        window._voiceAssistantUtterances.delete(
-          utterance
-        );
-      }
-    };
-
-
-    utterance.onstart = () => {
-
-      console.log(
-        '[VoiceAssistant] Speaking...'
-      );
-    };
-
-
-    utterance.onend = () => {
-
-      cleanup();
-    };
-
-
-    utterance.onerror = (event) => {
-
-      console.warn(
-        '[VoiceAssistant] Speech error:',
-        event.error
-      );
-
-      cleanup();
-    };
-
-
-    // -----------------------------------------
-    // KEEP ALIVE
-    // -----------------------------------------
-
-    this.startKeepAlive();
-
-
-    // -----------------------------------------
-    // SAFETY TIMER
-    // -----------------------------------------
-
-    const words =
-      clean.split(/\s+/).length;
-
-    const estimatedTime =
-      Math.max(
-        7000,
-        (words / 2) * 1000 + 5000
-      );
-
-
-    this.safetyTimer =
-      setTimeout(() => {
-
-        if (
-          this.activeUtterance === utterance
-        ) {
-
+      utterance.onerror = (event) => {
+        console.warn('[VoiceAssistant] Speech error:', event.error);
+        if (!started && event.error !== 'canceled') {
+          fallbackToAudio();
+        } else {
           cleanup();
         }
+      };
 
+      this.startFallbackTimer = setTimeout(() => {
+        if (!started && currentSpeechId === this.speechId) {
+          fallbackToAudio();
+        }
+      }, 900);
+
+      this.startKeepAlive();
+      const words = clean.split(/\s+/).length;
+      const estimatedTime = Math.max(7000, (words / 2) * 1000 + 5000);
+      this.safetyTimer = setTimeout(() => {
+        if (this.activeUtterance === utterance) cleanup();
       }, estimatedTime);
 
-
-    // -----------------------------------------
-    // START SPEAKING
-    // -----------------------------------------
-
-    try {
-
-      // Fix browser speech freeze
-      if (this.synth.paused) {
-        this.synth.resume();
+      try {
+        if (this.synth.paused) this.synth.resume();
+        this.synth.speak(utterance);
+      } catch {
+        fallbackToAudio();
       }
+    };
 
-      this.synth.speak(utterance);
-
-    } catch (error) {
-
-      console.error(
-        '[VoiceAssistant] Error:',
-        error
-      );
-
-      cleanup();
+    if (wasBusy) {
+      this.speakTimer = setTimeout(startSpeech, 60);
+    } else {
+      startSpeech();
     }
   }
 
+  playBackendAudio(clean, currentSpeechId) {
+    if (!this.audio || currentSpeechId !== this.speechId) {
+      this.speaking = false;
+      return;
+    }
 
-  // =========================================================
-  // KEEP ALIVE
-  // =========================================================
+    const cleanupAudio = () => {
+      if (currentSpeechId !== this.speechId) return;
+      this.speaking = false;
+      this.currentText = '';
+      if (this.safetyTimer) {
+        clearTimeout(this.safetyTimer);
+        this.safetyTimer = null;
+      }
+    };
 
-  startKeepAlive() {
+    const baseUrl = String(API_URL || '').replace(/\/+$/, '');
+    const url = `${baseUrl}/api/tts?text=${encodeURIComponent(clean)}`;
+    this.audio.src = url;
+    this.audio.volume = this.volume;
+    this.audio.onended = cleanupAudio;
+    this.audio.onerror = cleanupAudio;
 
-    this.stopKeepAlive();
+    this.safetyTimer = setTimeout(cleanupAudio, 10000);
 
-
-    this.keepAliveTimer =
-      setInterval(() => {
-
-        if (
-          !this.speaking ||
-          !this.synth
-        ) {
-
-          this.stopKeepAlive();
-
-          return;
-        }
-
-
-        if (this.synth.paused) {
-
-          this.synth.resume();
-        }
-
-      }, 1000);
+    this.audio.play().catch((err) => {
+      console.warn('[VoiceAssistant] Audio fallback failed:', err);
+      cleanupAudio();
+    });
   }
 
+  startKeepAlive() {
+    this.stopKeepAlive();
+    this.keepAliveTimer = setInterval(() => {
+      if (!this.speaking || !this.synth) {
+        this.stopKeepAlive();
+        return;
+      }
+      if (this.synth.paused) this.synth.resume();
+    }, 1000);
+  }
 
   stopKeepAlive() {
-
     if (this.keepAliveTimer) {
-
-      clearInterval(
-        this.keepAliveTimer
-      );
-
+      clearInterval(this.keepAliveTimer);
       this.keepAliveTimer = null;
     }
   }
 
-
-  // =========================================================
-  // ATTENDANCE VOICE MESSAGES
-  // =========================================================
-
   announceFaceDetected(studentName) {
-
     if (studentName) {
-
-      this.speak(
-        `Face detected successfully. ${studentName}, your attendance has been marked.`
-      );
-
+      this.speak(`Face detected successfully. ${studentName}, your attendance has been marked.`, { force: true });
     } else {
-
-      this.speak(
-        'Face detected successfully. Attendance has been marked.'
-      );
+      this.speak('Face detected successfully. Attendance has been marked.', { force: true });
     }
   }
-
 
   announceAlreadyMarked(studentName) {
-
     if (studentName) {
-
-      this.speak(
-        `Hello ${studentName}. Your attendance is already marked.`
-      );
-
+      this.speak(`Hello ${studentName}. Your attendance is already marked.`, { force: true });
     } else {
-
-      this.speak(
-        'Your attendance is already marked.'
-      );
+      this.speak('Your attendance is already marked.', { force: true });
     }
   }
 
-
   announceUnknownFace() {
-
-    this.speak(
-      'Face detected, but I could not recognize you. Please register first.'
-    );
+    this.speak('Face detected, but I could not recognize you. Please register first.');
   }
-
 
   announceMultipleFaces() {
-
-    this.speak(
-      'Multiple faces detected. Please look into the camera one by one.'
-    );
+    this.speak('Multiple faces detected. Please look into the camera one by one.');
   }
-
-
-  // =========================================================
-  // EXTRA AI STYLE MESSAGES
-  // =========================================================
 
   announceWelcome() {
-
-    this.speak(
-      'Welcome to SmartFace Attend. Please look into the camera.'
-    );
+    this.speak('Welcome to SmartFace Attend. Please look into the camera.');
   }
-
 
   announceScanning() {
-
-    this.speak(
-      'Scanning your face. Please hold still.'
-    );
+    this.speak('Scanning your face. Please hold still.');
   }
-
 
   announceProcessing() {
-
-    this.speak(
-      'Face detected. Processing your attendance.'
-    );
+    this.speak('Face detected. Processing your attendance.');
   }
 
-
   announceGoodbye() {
-
-    this.speak(
-      'Attendance session completed. Have a nice day.'
-    );
+    this.speak('Attendance session completed. Have a nice day.');
   }
 }
 
-
-// =========================================================
-// CREATE SINGLE VOICE ASSISTANT
-// =========================================================
-
-export const voiceAssistant =
-  new VoiceAssistant();
-
+export const voiceAssistant = new VoiceAssistant();
 export default voiceAssistant;
