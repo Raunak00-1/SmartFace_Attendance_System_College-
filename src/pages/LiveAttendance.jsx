@@ -101,9 +101,9 @@ export default function LiveAttendance() {
     }
 
     // 2. If voice assistant is currently speaking a sentence, protect it from being cut off
-    if (voiceAssistant.isSpeaking && voiceAssistant.isSpeaking()) {
-      return;
-    }
+    if (data.type === 'unknown' && voiceAssistant.isSpeaking && voiceAssistant.isSpeaking()) {
+  return;
+}
 
     // Update tracking
     lastPopupRef.current = { name: data.name, type: data.type, shownAt: now };
